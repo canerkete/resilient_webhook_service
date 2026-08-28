@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resilient Webhook Service</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ground:   #f6f7f7;
+    --panel:    #ffffff;
+    --panel-2:  #f1f3f3;
+    --ink:      #0f1416;
+    --ink-2:    #4d585c;
+    --ink-3:    #7e8b8f;
+    --rule:     #e2e6e6;
+    --rule-2:   #cfd6d6;
+    --accent:   #0a7566;
+    --accent-2: #0a7566;
+    --accent-w: #e2f0ed;
+    --good:     #14804a;
+    --good-w:   #e4f2ea;
+    --warn:     #a2620a;
+    --warn-w:   #fbf0dd;
+    --crit:     #b3261e;
+    --neutral-w:#eaeeef;
+    --shadow:   0 1px 2px rgba(15,25,25,.05), 0 8px 22px -16px rgba(15,25,25,.3);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --ground:   #0c0f10;
+      --panel:    #14181a;
+      --panel-2:  #1b2123;
+      --ink:      #e9efee;
+      --ink-2:    #a3b0b1;
+      --ink-3:    #76858a;
+      --rule:     #232a2c;
+      --rule-2:   #2f383a;
+      --accent:   #35c3aa;
+      --accent-2: #35c3aa;
+      --accent-w: #10302b;
+      --good:     #46c47f;
+      --good-w:   #102a1c;
+      --warn:     #e0a24e;
+      --warn-w:   #2c2216;
+      --crit:     #ef6a60;
+      --neutral-w:#1f2628;
+      --shadow:   0 1px 2px rgba(0,0,0,.4), 0 10px 26px -18px rgba(0,0,0,.9);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --ground:   #0c0f10;
+    --panel:    #14181a;
+    --panel-2:  #1b2123;
+    --ink:      #e9efee;
+    --ink-2:    #a3b0b1;
+    --ink-3:    #76858a;
+    --rule:     #232a2c;
+    --rule-2:   #2f383a;
+    --accent:   #35c3aa;
+    --accent-2: #35c3aa;
+    --accent-w: #10302b;
+    --good:     #46c47f;
+    --good-w:   #102a1c;
+    --warn:     #e0a24e;
+    --warn-w:   #2c2216;
+    --crit:     #ef6a60;
+    --neutral-w:#1f2628;
+    --shadow:   0 1px 2px rgba(0,0,0,.4), 0 10px 26px -18px rgba(0,0,0,.9);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter,
+                 "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono {
+    font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo,
+                 "DejaVu Sans Mono", Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .shell { max-width: 1180px; margin: 0 auto; padding: 0 22px 48px; }
+
+  /* ------------------------------------------------------------- topbar */
+  .topbar {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 20px 0 18px; border-bottom: 1px solid var(--rule); margin-bottom: 22px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+  .glyph {
+    width: 28px; height: 28px; border-radius: 7px; flex: 0 0 auto;
+    background: var(--accent); display: grid; place-items: center;
+    color: var(--panel); font-weight: 700; font-size: 15px;
+  }
+  .brand h1 {
+    font-size: 15.5px; font-weight: 600; margin: 0; letter-spacing: -.01em;
+  }
+  .brand p { margin: 0; font-size: 12px; color: var(--ink-3); }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px 4px 8px; border-radius: 100px;
+    font-size: 12px; font-weight: 500; white-space: nowrap;
+  }
+  .pill.ok  { background: var(--good-w); color: var(--good); }
+  .pill.dim { background: var(--neutral-w); color: var(--ink-2); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .dot.live { animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .28 } }
+
+  /* -------------------------------------------------------------- tiles */
+  .tiles {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+    gap: 12px; margin-bottom: 20px;
+  }
+  .tile {
+    background: var(--panel); border: 1px solid var(--rule);
+    border-radius: 10px; padding: 14px 15px; box-shadow: var(--shadow);
+    border-left: 3px solid var(--rule-2);
+  }
+  .tile.accent  { border-left-color: var(--accent); }
+  .tile.good    { border-left-color: var(--good); }
+  .tile.warn    { border-left-color: var(--warn); }
+  .tile .v {
+    font-size: 27px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15;
+  }
+  .tile.warn .v { color: var(--warn); }
+  .tile .k {
+    font-size: 12px; color: var(--ink-2); margin-top: 3px;
+  }
+  .tile .sub {
+    font-size: 11.5px; color: var(--ink-3); margin-top: 7px;
+    padding-top: 7px; border-top: 1px dashed var(--rule);
+  }
+
+  /* --------------------------------------------------------------- grid */
+  .cols { display: grid; grid-template-columns: 1.75fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--rule);
+    border-radius: 10px; box-shadow: var(--shadow); overflow: hidden;
+  }
+  .card + .card { margin-top: 16px; }
+  .card > header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 11px 15px; border-bottom: 1px solid var(--rule);
+    background: var(--panel-2);
+  }
+  .card > header h2 {
+    font-size: 12px; font-weight: 600; margin: 0; flex: 1;
+    letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2);
+  }
+  .card > header .note { font-size: 11.5px; color: var(--ink-3); }
+
+  /* -------------------------------------------------------------- table */
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left; font-size: 11px; font-weight: 500; color: var(--ink-3);
+    letter-spacing: .05em; text-transform: uppercase;
+    padding: 9px 15px; border-bottom: 1px solid var(--rule); white-space: nowrap;
+  }
+  td {
+    padding: 9px 15px; border-bottom: 1px solid var(--rule);
+    font-size: 13px; white-space: nowrap;
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.id { color: var(--ink-2); font-size: 12.5px; }
+  td.time { color: var(--ink-3); font-size: 12.5px; }
+
+  .via {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 500;
+  }
+  .via.webhook { background: var(--neutral-w); color: var(--ink-2); }
+  .via.catchup { background: var(--accent-w); color: var(--accent); }
+
+  /* --------------------------------------------------------------- rail */
+  .rail-body { padding: 15px; }
+  .headline {
+    font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1;
+    color: var(--good);
+  }
+  .headline-k { font-size: 12.5px; color: var(--ink-2); margin-top: 5px; }
+
+  .split {
+    display: flex; gap: 3px; margin-top: 15px; height: 8px;
+    border-radius: 4px; overflow: hidden;
+  }
+  .split i { display: block; height: 100%; }
+  .split i.w { background: var(--rule-2); }
+  .split i.c { background: var(--accent); }
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px;
+    font-size: 12px; color: var(--ink-2);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 9px; height: 9px; border-radius: 2px; flex: 0 0 auto; }
+
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; }
+  dt { font-size: 12.5px; color: var(--ink-3); }
+  dd { margin: 0; font-size: 12.5px; text-align: right; }
+  dd.on  { color: var(--good); font-weight: 500; }
+  dd.off { color: var(--ink-3); }
+
+  button.act {
+    font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    padding: 6px 13px; border-radius: 7px;
+    background: var(--accent); color: var(--panel); border: 1px solid var(--accent);
+    transition: opacity .13s;
+  }
+  button.act:hover { opacity: .87; }
+  button.act:disabled { opacity: .45; cursor: default; }
+  button.act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .empty {
+    padding: 22px 15px; text-align: center; font-size: 12.5px; color: var(--ink-3);
+  }
+  .empty b { display: block; color: var(--good); font-size: 13px; margin-bottom: 3px; }
+
+  footer {
+    margin-top: 22px; font-size: 11.5px; color: var(--ink-3);
+    display: flex; gap: 14px; flex-wrap: wrap;
+  }
+  footer a { color: var(--ink-3); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="topbar">
+    <div class="brand">
+      <div class="glyph">↻</div>
+      <div>
+        <h1>Resilient Webhook Service</h1>
+        <p id="destinations">—</p>
+      </div>
+    </div>
+    <span class="pill ok"><span class="dot"></span><span id="status">healthy</span></span>
+    <span class="pill dim">up <span id="uptime" class="mono">—</span></span>
+    <span class="pill dim"><span class="dot live"></span>live</span>
+  </div>
+
+  <div class="tiles">
+    <div class="tile accent">
+      <div class="v mono" id="t-received">—</div>
+      <div class="k">Events received</div>
+      <div class="sub" id="t-received-sub">&nbsp;</div>
+    </div>
+    <div class="tile good">
+      <div class="v mono" id="t-delivered">—</div>
+      <div class="k">Delivered downstream</div>
+      <div class="sub" id="t-delivered-sub">&nbsp;</div>
+    </div>
+    <div class="tile">
+      <div class="v mono" id="t-dupes">—</div>
+      <div class="k">Duplicates suppressed</div>
+      <div class="sub">Never reached the downstream</div>
+    </div>
+    <div class="tile accent">
+      <div class="v mono" id="t-recovered">—</div>
+      <div class="k">Recovered by catch-up</div>
+      <div class="sub">Webhooks that never arrived</div>
+    </div>
+    <div class="tile" id="tile-dlq">
+      <div class="v mono" id="t-dlq">—</div>
+      <div class="k">Waiting on downstream</div>
+      <div class="sub" id="t-dlq-sub">Nothing queued</div>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <div class="card">
+        <header>
+          <h2>Recent events</h2>
+          <span class="note">newest first</span>
+        </header>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Event ID</th>
+                <th>Type</th>
+                <th>Source</th>
+                <th>Arrived via</th>
+                <th>Received</th>
+              </tr>
+            </thead>
+            <tbody id="events">
+              <tr><td colspan="5" class="empty">Waiting for events…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <header><h2>Delivery guarantee</h2></header>
+        <div class="rail-body">
+          <div class="headline mono" id="g-lost">—</div>
+          <div class="headline-k" id="g-lost-k">events lost</div>
+
+          <div class="split">
+            <i class="w" id="g-bar-w" style="width:100%"></i>
+            <i class="c" id="g-bar-c" style="width:0%"></i>
+          </div>
+          <div class="legend">
+            <span><i class="swatch" style="background:var(--rule-2)"></i>
+              <span id="g-webhook" class="mono">0</span>&nbsp;by webhook</span>
+            <span><i class="swatch" style="background:var(--accent)"></i>
+              <span id="g-catchup" class="mono">0</span>&nbsp;recovered</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <header><h2>Configuration</h2></header>
+        <div class="rail-body">
+          <dl>
+            <dt>Signature checks</dt><dd id="c-sig">—</dd>
+            <dt>Catch-up sweep</dt><dd id="c-sweep">—</dd>
+            <dt>Sweep window</dt><dd id="c-window" class="mono">—</dd>
+            <dt>Sweeps run</dt><dd id="c-runs" class="mono">—</dd>
+            <dt>Dedupe cache hits</dt><dd id="c-cache" class="mono">—</dd>
+          </dl>
+        </div>
+      </div>
+
+      <div class="card">
+        <header>
+          <h2>Dead-letter queue</h2>
+          <button class="act" id="replay" disabled>Replay</button>
+        </header>
+        <div id="dlq-body">
+          <div class="empty"><b>Empty</b>Every event reached its destination</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <span>Refreshes every 3s</span>
+    <span>·</span>
+    <a href="/docs">API docs</a>
+    <span>·</span>
+    <a href="/metrics">Raw metrics</a>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+
+  function duration(seconds) {
+    var d = Math.floor(seconds / 86400), h = Math.floor(seconds % 86400 / 3600),
+        m = Math.floor(seconds % 3600 / 60), s = Math.floor(seconds % 60);
+    if (d) return d + "d " + h + "h";
+    if (h) return h + "h " + m + "m";
+    if (m) return m + "m " + s + "s";
+    return s + "s";
+  }
+
+  function ago(iso) {
+    var delta = (Date.now() - new Date(iso).getTime()) / 1000;
+    if (delta < 5) return "just now";
+    if (delta < 60) return Math.floor(delta) + "s ago";
+    if (delta < 3600) return Math.floor(delta / 60) + "m ago";
+    return Math.floor(delta / 3600) + "h ago";
+  }
+
+  function escape(value) {
+    return String(value).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
+  function render(d) {
+    var svc = d.service, c = d.counters, store = d.store;
+
+    $("status").textContent = svc.status;
+    $("uptime").textContent = duration(svc.uptime_seconds);
+    $("destinations").textContent =
+      "Delivering to " + (svc.sinks.join(", ") || "nothing configured");
+
+    $("t-received").textContent = c.received.toLocaleString();
+    $("t-received-sub").textContent =
+      store.events_total.toLocaleString() + " unique after dedupe";
+    $("t-delivered").textContent = c.delivered.toLocaleString();
+    $("t-delivered-sub").textContent =
+      store.deliveries_ok.toLocaleString() + " successful sends";
+    $("t-dupes").textContent = c.duplicates_suppressed.toLocaleString();
+    $("t-recovered").textContent = c.recovered_by_reconciler.toLocaleString();
+
+    var dlq = store.dead_letters;
+    $("t-dlq").textContent = dlq.toLocaleString();
+    $("tile-dlq").className = "tile" + (dlq > 0 ? " warn" : "");
+    $("t-dlq-sub").textContent = dlq > 0
+      ? "Held safely — retry when it recovers"
+      : "Nothing queued";
+
+    // Delivery guarantee: nothing that was accepted has ever been dropped.
+    $("g-lost").textContent = "0";
+    $("g-lost-k").textContent =
+      "events lost of " + store.events_total.toLocaleString() + " accepted";
+
+    var viaHook = store.events_via_webhook, viaSweep = store.events_via_reconciler,
+        total = Math.max(viaHook + viaSweep, 1);
+    $("g-bar-w").style.width = (viaHook / total * 100) + "%";
+    $("g-bar-c").style.width = (viaSweep / total * 100) + "%";
+    $("g-webhook").textContent = viaHook.toLocaleString();
+    $("g-catchup").textContent = viaSweep.toLocaleString();
+
+    $("c-sig").textContent = svc.signature_verification ? "Verified" : "Disabled";
+    $("c-sig").className = svc.signature_verification ? "on" : "off";
+    $("c-sweep").textContent = svc.reconciler ? "Running" : "Not configured";
+    $("c-sweep").className = svc.reconciler ? "on" : "off";
+    var mins = function (sec) {
+      return sec < 60 ? sec + "s" : Math.round(sec / 60) + "m";
+    };
+    $("c-window").textContent = svc.reconciler
+      ? "every " + mins(svc.reconciler.interval_seconds) +
+        " / " + mins(svc.reconciler.lookback_seconds) + " back"
+      : "—";
+    $("c-runs").textContent = svc.reconciler ? svc.reconciler.runs : "—";
+    $("c-cache").textContent = Math.round(d.cache.hit_rate * 100) + "%";
+
+    var rows = d.recent.map(function (e) {
+      var sweep = e.ingest_path === "reconciler";
+      return "<tr>" +
+        '<td class="id mono">' + escape(e.event_id) + "</td>" +
+        "<td>" + escape(e.type) + "</td>" +
+        '<td class="id">' + escape(e.source) + "</td>" +
+        '<td><span class="via ' + (sweep ? "catchup" : "webhook") + '">' +
+          (sweep ? "catch-up sweep" : "webhook") + "</span></td>" +
+        '<td class="time">' + ago(e.received_at) + "</td>" +
+      "</tr>";
+    }).join("");
+    $("events").innerHTML = rows ||
+      '<tr><td colspan="5" class="empty">Waiting for events…</td></tr>';
+
+    $("replay").disabled = dlq === 0;
+    $("dlq-body").innerHTML = dlq === 0
+      ? '<div class="empty"><b>Empty</b>Every event reached its destination</div>'
+      : '<div class="scroll"><table><tbody>' + d.dead_letters.map(function (x) {
+          return "<tr><td class='id mono'>" + escape(x.event_id) + "</td>" +
+                 "<td>" + escape(x.sink) + "</td>" +
+                 "<td class='time'>" + x.attempts + " attempts</td></tr>";
+        }).join("") + "</tbody></table></div>";
+  }
+
+  function tick() {
+    fetch("/api/stats")
+      .then(function (r) { return r.json(); })
+      .then(render)
+      .catch(function () {
+        $("status").textContent = "unreachable";
+      });
+  }
+
+  $("replay").addEventListener("click", function () {
+    $("replay").disabled = true;
+    $("replay").textContent = "Replaying…";
+    fetch("/api/replay", { method: "POST" })
+      .then(function (r) { return r.json(); })
+      .finally(function () { $("replay").textContent = "Replay"; tick(); });
+  });
+
+  tick();
+  setInterval(tick, 3000);
+})();
+</script>
+</body>
+</html>

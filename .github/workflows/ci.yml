@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Tests
+        run: pytest -q
+
+      # The README quotes these numbers, so a change that breaks a guarantee
+      # has to fail the build rather than quietly make the README wrong.
+      - name: Experiments reproduce the published results
+        run: |
+          python run_experiments.py
+          python - <<'PY'
+          import json
+          rows = {r["scenario"]: r for r in json.load(open("results/results.json"))["scenarios"]}
+          assert rows["drops_reconciled"]["lost"] == 0
+          assert rows["duplicate_storm"]["duplicate_receipts_at_sink"] == 0
+          assert rows["sink_outage"]["lost"] == 0
+          assert rows["combined"]["capture_rate"] == 1.0
+          assert rows["combined"]["delivery_rate"] == 1.0
+          print("guarantees hold")
+          PY
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t resilient-webhook-service:ci .
